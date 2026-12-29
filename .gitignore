@@ -1,0 +1,19 @@
+# Secrets
+*.key
+*.token
+.env
+.env.*
+!.env.example
+
+# Builds and dependencies
+node_modules/
+dist/
+build/
+/server/web/*
+!/server/web/placeholder.html
+
+# What the running app saves
+/data/
+
+.DS_Store
+Thumbs.db

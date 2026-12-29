@@ -1,0 +1,27 @@
+// Two people and two tabs on one drawing. A lock lasts 6 seconds here instead of two minutes.
+export const args = ['-identity', 'labs', '-lock', '6s'], files = ['COPY_OF']; const who = (id, name, role) => ({ 'X-Labs-User-Id': id, 'X-Labs-User-Name': name, 'X-Labs-User-Role': role }); export const headers = who('u1', 'Kim', 'owner');
+export default async t => {
+  let asleep = false; await t.page.setRequestInterception(true); t.page.on('request', r => void (asleep && r.url().endsWith('/lock') ? r.abort() : r.continue())); // a computer that sleeps renews nothing
+  t.expect = /status of (409|423)|ERR_FAILED/; await t.room('Draw'); await t.fill('Name', 'Shared'); await t.fill('Width', '600'); await t.fill('Height', '500'); await t.click('Start drawing'); await t.page.waitForSelector('.stage canvas'); const id = await t.st(() => jada.file.v.item.id), ready = async h => { await h.options({ size: 30, smooth: 0 }); await h.click('red', '.swatches button'); };
+  const keep = on => t.page.evaluate((on, id) => { clearInterval(globalThis.alive); if (on) globalThis.alive = setInterval(() => fetch(`api/items/${id}/lock`, { method: 'POST', body: JSON.stringify({ tab: jada.tab }) }), 1500); }, on, id);
+  await ready(t); await t.stroke([[50, 50], [200, 50]]); await t.sleep(200); await t.state('Saved');
+  const name = await t.page.evaluate(id => fetch(`api/items/${id}`).then(r => r.json()).then(r => r.item.name), id); t.ok(name === 'Shared', 'the drawing is there'); await keep(true);
+  const a = await t.another(who('u2', 'Anna', 'member')); await a.click('Shared'); await a.page.waitForSelector('.stage canvas'); t.ok((await a.text('.lookbar')).includes('Kim has this drawing open'), 'somebody else sees who has it', await a.text('.lookbar')); t.ok(await a.px(100, 50) === 7, 'and sees the drawing'); await ready(a); await a.stroke([[50, 200], [200, 200]]); t.ok(await a.px(100, 200) === 0, 'but can\'t draw'); t.ok(!(await a.text('.lookbar')).includes('End the lock'), 'and can\'t end the lock');
+  const red = await a.colour(100, 50), empty = await a.colour(100, 150);
+  t.ok(await t.until(() => t.st(id => (jada.lib.v.watching[id] ?? 0) > 0, id), 5000), 'the painter sees that somebody is watching');
+  await t.stroke([[50, 150], [200, 150]]);
+  t.ok(await a.until(async () => (await a.text('.lookbar')).includes('Live') && (await a.colour(100, 150)) === red && red !== empty, 4000), 'the viewer sees live drawing strokes before saving', await a.text('.lookbar'));
+  await t.state('Saved');
+  t.ok(await a.until(async () => (await a.px(100, 150)) === 7, 4000), 'and gets the saved pixels afterwards');
+  await a.shot('locks-look');
+  const b = await t.tab(); await b.room('Library'); await b.click('Shared'); await b.page.waitForSelector('.lookbar'); t.ok((await b.text('.lookbar')).includes('You, in another tab'), 'the same person\'s second tab only looks', await b.text('.lookbar')); await b.page.close(); await t.page.bringToFront();
+  // Asleep, nobody else, back
+  await a.room('Library'); await a.click('Project').catch(() => {}); await a.key('Escape'); await a.page.evaluate(() => { sessionStorage.clear(); }); await a.page.goto('about:blank'); await keep(false); asleep = true; await t.sleep(6500); asleep = false; await t.stroke([[50, 100], [200, 100]]); await t.sleep(200); t.ok(await t.state('Saved') && await t.st(() => jada.file.v.item.name) === 'Shared', 'asleep and back, nobody else drew: it goes on');
+  // Asleep, somebody took over and drew
+  asleep = true; await t.sleep(6500); await a.page.goto(t.base, { waitUntil: 'networkidle0' }); await a.room('Library'); await a.click('Shared'); await a.page.waitForSelector('.stage canvas'); t.ok(!(await a.count('.lookbar')), 'after the time is over somebody else gets it'); await ready(a); await a.stroke([[50, 300], [200, 300]]); await a.sleep(200); await a.state('Saved'); asleep = false; await t.stroke([[50, 400], [200, 400]]);
+  t.ok(await t.until(() => t.st(() => jada.file.v.item.name === 'Shared (my copy)'), 9000), 'asleep and back, somebody else drew: the unsaved work becomes a copy'); t.ok(await t.px(100, 400) === 7 && await t.px(100, 100) === 7 && await t.state('Saved'), 'with everything in it'); await t.shot('locks-copy'); t.ok(await a.px(100, 300) === 7 && await a.px(100, 400) === 0 && await a.st(() => jada.file.v.item.name) === 'Shared', 'and theirs is untouched');
+  // The owner ends a lock while there is unsaved work
+  await a.stroke([[300, 100], [300, 200]]); await a.sleep(200); await a.state('Saved'); await t.room('Library'); await t.click('Shared'); await t.page.waitForSelector('.lookbar'); t.ok((await t.text('.lookbar')).includes('End the lock of Anna'), 'the owner may end the lock'); await a.stroke([[400, 100], [400, 200]]); await t.click('End the lock of Anna'); t.ok(await t.until(async () => !(await t.count('.lookbar')), 5000), 'and draws then'); t.ok(await a.until(() => a.st(() => jada.file.v.item.name.includes('my copy')), 9000), 'what was not saved there becomes a copy'); t.ok(await a.px(400, 150) === 7, 'with its last stroke');
+  // The lock comes free while somebody waits
+  await a.room('Library'); await a.click('Shared'); await a.page.waitForSelector('.lookbar'); await t.click('The drawing'); await t.click('Close the drawing'); t.ok(await a.until(async () => !(await a.count('.lookbar')), 9000), 'who waits may draw as soon as the drawing is closed'); await a.leave();
+};

@@ -1,0 +1,38 @@
+// The frame of the app: rooms, projects, somebody who may only look, and per-project roles in labs mode.
+export const args = ['-identity', 'labs'];
+const who = (id, name, role) => ({ 'X-Labs-User-Id': id, 'X-Labs-User-Name': name, 'X-Labs-User-Role': role });
+export const headers = who('owner', 'Owner', 'owner');
+export default async t => {
+  t.ok((await fetch(t.base + 'api/library')).status === 401, 'unauthenticated request without labs headers is refused');
+  t.ok((await t.text()).includes('Nothing here yet'), 'an empty library says so'); await t.shot('frame-library');
+  await t.key('2', 'Alt'); t.ok(await t.count('nav button.on') === 1 && (await t.text('nav .on')).trim() === 'Draw', 'Alt+2 opens Draw');
+  await t.room('Library'); await t.click('Project'); await t.click('New project…'); await t.page.keyboard.type('Test game'); await t.key('Enter');
+  await t.api('api/items', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'drawing', name: 'Shown', project: 'Test game' }) });
+  await t.api('api/items', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'drawing', name: 'Hidden', project: 'Secret' }) });
+  t.ok((await t.text('.project')).includes('Test game'), 'a new project is chosen at once'); await t.sleep(500); await t.open();
+  t.ok((await t.text('.project')).includes('Test game'), 'and still is after a reload'); await t.click('Project'); t.ok((await t.text('.menu')).includes('Test game'), 'the server kept it'); await t.key('Escape');
+  t.ok(await t.st(() => { const i = document.querySelector('.top h1 img'); return i.complete && i.naturalWidth > 0 && i.alt.length > 0 && !document.querySelector('.top h1').innerText.trim(); }), 'the corner has the logo and no text beside it, and says its name to screen readers');
+  await t.key('?'); t.ok(await t.count('[role=dialog]') === 1, '? shows the shortcuts'); await t.key('Escape'); t.ok(await t.count('[role=dialog]') === 0, 'Escape closes them');
+  await t.click('Project'); await t.click('People in Test game…');
+  await t.fill('User id', 'u_anna'); await t.fill('Name', 'Anna'); await t.page.select('[aria-label="Role to give"]', 'viewer'); await t.click('Give', '.dialog button');
+  await t.until(() => t.st(() => document.querySelector('.dialog')?.innerText.includes('Anna')));
+  await t.fill('User id', 'g_bob'); await t.fill('Name', 'Bob'); await t.page.select('[aria-label="Role to give"]', 'viewer'); await t.click('Give', '.dialog button');
+  await t.until(() => t.st(() => document.querySelector('.dialog')?.innerText.includes('Bob')));
+  await t.key('Escape');
+  const a = await t.another(who('u_anna', 'Anna', 'member'));
+  t.ok((await a.text('.top')).includes('Anna, looking only'), 'a visitor sees that they only look');
+  const aText = await a.text();
+  t.ok(aText.includes('Test game') && aText.includes('Shown') && !aText.includes('Secret') && !aText.includes('Hidden'), 'member sees only granted project');
+  const g = await t.another(who('g_bob', 'Bob', 'guest'));
+  const gText = await g.text();
+  t.ok(gText.includes('Test game') && gText.includes('Shown') && !gText.includes('Secret') && !gText.includes('Hidden'), 'guest sees only granted project');
+  await g.leave();
+  await t.click('Project'); await t.click('People in Test game…');
+  await t.page.select('[aria-label="Role for Anna"]', 'editor');
+  await t.sleep(300);
+  await t.open(t.base);
+  await a.open();
+  await a.click('Project'); await a.click('Test game', '.menu button');
+  t.ok(await a.until(async () => !(await a.text('.top')).includes('looking only')), 'promoted editor can edit granted project');
+  await a.leave();
+};
